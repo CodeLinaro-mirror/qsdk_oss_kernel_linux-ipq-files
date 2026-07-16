@@ -919,6 +919,376 @@
 			status = "disabled";
 		};
 
+		ess_uniphy: ess-uniphy@7a00000 {
+			compatible = "qcom,ess-uniphy";
+			reg = <0x7a00000 0x30000>;
+			uniphy_access_mode = "local bus";
+			#clock-cells = <1>;
+		};
+
+		ess_instance: ess-instance {
+			compatible = "qcom,ess-instance";
+			num_devices = <0x1>;
+
+			ess_switch: ess-switch@2a000000 {
+				compatible = "qcom,ess-switch-ipq56xx";
+				reg = <0x2a000000 0x1000000>;
+				switch_access_mode = "local bus";
+				switch_cpu_bmp = <0x1>;  /* cpu port bitmap */
+				switch_inner_bmp = <0x300>; /*inner port bitmap*/
+				bm_tick_mode = <0>; /* bm tick mode */
+				tm_tick_mode = <0>; /* tm tick mode */
+				port_scheduler_resource {
+					port@0 {
+						port_id = <0>;
+						ucast_queue = <170 254>;
+						mcast_queue = <256 271>;
+						l0sp = <44 56>;
+						l0cdrr = <170 255>;
+						l0edrr = <170 255>;
+						l1cdrr = <44 56>;
+						l1edrr = <44 56>;
+					};
+					port@1 {
+						port_id = <1>;
+						ucast_queue = <0 7>;
+						mcast_queue = <272 275>;
+						l0sp = <0 1>;
+						l0cdrr = <0 7>;
+						l0edrr = <0 7>;
+						l1cdrr = <0 1>;
+						l1edrr = <0 1>;
+					};
+					port@2 {
+						port_id = <2>;
+						ucast_queue = <8 15>;
+						mcast_queue = <276 279>;
+						l0sp = <2 3>;
+						l0cdrr = <8 15>;
+						l0edrr = <8 15>;
+						l1cdrr = <2 3>;
+						l1edrr = <2 3>;
+					};
+					port@3 {
+						port_id = <3>;
+						ucast_queue = <16 23>;
+						mcast_queue = <280 283>;
+						l0sp = <4 5>;
+						l0cdrr = <16 23>;
+						l0edrr = <16 23>;
+						l1cdrr = <4 5>;
+						l1edrr = <4 5>;
+					};
+					port@4 {
+						port_id = <4>;
+						ucast_queue = <24 31>;
+						mcast_queue = <284 287>;
+						l0sp = <6 7>;
+						l0cdrr = <24 31>;
+						l0edrr = <24 31>;
+						l1cdrr = <6 7>;
+						l1edrr = <6 7>;
+					};
+					port@5 {
+						port_id = <5>;
+						ucast_queue = <32 39>;
+						mcast_queue = <288 291>;
+						l0sp = <8 9>;
+						l0cdrr = <32 39>;
+						l0edrr = <32 39>;
+						l1cdrr = <8 9>;
+						l1edrr = <8 9>;
+					};
+					port@6 {
+						port_id = <6>;
+						ucast_queue = <40 159>;
+						mcast_queue = <292 295>;
+						l0sp = <10 41>;
+						l0cdrr = <40 159>;
+						l0edrr = <40 159>;
+						l1sp = <10 41>;
+						l1cdrr = <10 41>;
+						l1edrr = <10 41>;
+					};
+					port@7 {
+						port_id = <7>;
+						ucast_queue = <160 167>;
+						mcast_queue = <296 299>;
+						l0sp = <42 43>;
+						l0cdrr = <160 167>;
+						l0edrr = <160 167>;
+						l1cdrr = <42 43>;
+						l1edrr = <42 43>;
+					};
+					port@8 {	/* EIP port */
+						port_id = <8>;
+						ucast_queue = <168 168>;
+						mcast_queue = <300 301>;
+						l0sp = <57 57>;
+						l0cdrr = <168 168>;
+						l0edrr = <168 168>;
+						l1cdrr = <57 57>;
+						l1edrr = <57 57>;
+					};
+					port@9 {	/* Loopback port */
+						port_id = <9>;
+						ucast_queue = <169 169>;
+						mcast_queue = <302 303>;
+						l0sp = <58 58>;
+						l0cdrr = <169 169>;
+						l0edrr = <169 169>;
+						l1cdrr = <58 58>;
+						l1edrr = <58 58>;
+					};
+					reserved {
+						ucast_queue = <255 255>;
+						mcast_queue = <0 0>;
+						l0sp = <59 63>;
+						l0cdrr = <0 0>;
+						l0edrr = <0 0>;
+						l1cdrr = <59 63>;
+						l1edrr = <59 63>;
+					};
+				};
+
+				port_scheduler_config {
+					port@0 {
+						port_id = <0>;
+						l1scheduler {
+							group@0 {
+								/* L0 SP */
+								sp = <44>;
+								sp_loop_pri = <13>;
+								sp_max_pri = <1>;
+								/* cpri cdrr epri edrr */
+								cfg = <0 44 0 44>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								/* 8 x (4 cores + 2 VP) */
+								ucast_queue = <170>;
+								ucast_loop_pri = <48>;
+								ucast_max_pri = <8>;
+								/* multicast queue */
+								mcast_queue = <256>;
+								mcast_loop_pri = <8>;
+								/* sp cpri cdrr epri edrr */
+								cfg = <44 0 170 0 170>;
+							};
+							group@1 {
+								/* 4 GRO + 1x4 SMD */
+								ucast_queue = <218>;
+								ucast_loop_pri = <8>;
+								ucast_max_pri = <4>;
+								mcast_queue = <264>;
+								mcast_loop_pri = <8>;
+								cfg = <50 0 218 0 218>;
+							};
+							group@2 {
+								/* DS */
+								ucast_queue = <226>;
+								ucast_loop_pri = <8>;
+								cfg = <52 0 226 0 226>;
+							};
+
+							group@3 {
+								/* SMD DS */
+								ucast_queue = <234>;
+								ucast_loop_pri = <4>;
+								cfg = <53 0 234 0 234>;
+							};
+
+							group@4 {
+								/* Ingress SRAM for DDRQ */
+								ucast_queue = <238>;
+								ucast_loop_pri = <17>;
+								ucast_max_pri = <8>;
+								cfg = <54 0 238 0 238>;
+							};
+						};
+					};
+					port@1 {
+						port_id = <1>;
+						l1scheduler {
+							group@0 {
+								sp = <0>;
+								cfg = <0 0 0 0>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <0>;
+								ucast_loop_pri = <8>;
+								mcast_queue = <272>;
+								mcast_loop_pri = <4>;
+								cfg = <0 0 0 0 0>;
+							};
+						};
+					};
+					port@2 {
+						port_id = <2>;
+						l1scheduler {
+							group@0 {
+								sp = <2>;
+								cfg = <0 2 0 2>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <8>;
+								ucast_loop_pri = <8>;
+								mcast_queue = <276>;
+								mcast_loop_pri = <4>;
+								cfg = <2 0 8 0 8>;
+							};
+						};
+					};
+					port@3 {
+						port_id = <3>;
+						l1scheduler {
+							group@0 {
+								sp = <4>;
+								cfg = <0 4 0 4>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <16>;
+								ucast_loop_pri = <8>;
+								mcast_queue = <280>;
+								mcast_loop_pri = <4>;
+								cfg = <4 0 16 0 16>;
+							};
+						};
+					};
+					port@4 {
+						port_id = <4>;
+						l1scheduler {
+							group@0 {
+								sp = <6>;
+								cfg = <0 6 0 6>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <24>;
+								ucast_loop_pri = <8>;
+								mcast_queue = <284>;
+								mcast_loop_pri = <4>;
+								cfg = <6 0 24 0 24>;
+							};
+						};
+					};
+					port@5 {
+						port_id = <5>;
+						l1scheduler {
+							group@0 {
+								sp = <8>;
+								cfg = <0 8 0 8>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <32>;
+								ucast_loop_pri = <8>;
+								mcast_queue = <288>;
+								mcast_loop_pri = <4>;
+								cfg = <8 0 32 0 32>;
+							};
+						};
+					};
+
+					port@6 {
+						port_id = <6>;
+						l1scheduler {
+							group@0 {
+								sp = <10>;
+								sp_loop_pri = <15>;
+								sp_max_pri = <1>;
+								cfg = <10 0 10 0 10>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <40>;
+								ucast_loop_pri = <120>;
+								ucast_max_pri = <8>;
+								mcast_queue = <292>;
+								mcast_loop_pri = <4>;
+								cfg = <10 0 40 0 40>;
+							};
+						};
+					};
+
+					port@7 {
+						port_id = <7>;
+						l1scheduler {
+							group@0 {
+								sp = <42>;
+								sp_loop_pri = <2>;
+								sp_max_pri = <1>;
+								cfg = <0 42 0 42>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <160>;
+								ucast_loop_pri = <8>;
+								ucast_max_pri = <8>;
+								mcast_queue = <296>;
+								mcast_loop_pri = <4>;
+								cfg = <42 0 160 0 160>;
+							};
+						};
+					};
+
+					port@8 {
+						port_id = <8>;
+						l1scheduler {
+							group@0 {
+								sp = <57>;
+								sp_loop_pri = <1>;
+								sp_max_pri = <1>;
+								cfg = <0 57 0 57>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <168>;
+								ucast_loop_pri = <1>;
+								ucast_max_pri = <1>;
+								mcast_queue = <300>;
+								mcast_loop_pri = <2>;
+								cfg = <57 0 168 0 168>;
+							};
+						};
+					};
+
+					port@9 {
+						port_id = <9>;
+						l1scheduler {
+							group@0 {
+								sp = <58>;
+								sp_loop_pri = <1>;
+								sp_max_pri = <1>;
+								cfg = <0 58 0 58>;
+							};
+						};
+						l0scheduler {
+							group@0 {
+								ucast_queue = <169>;
+								ucast_loop_pri = <1>;
+								ucast_max_pri = <1>;
+								mcast_queue = <302>;
+								mcast_loop_pri = <2>;
+								cfg = <58 0 169 0 169>;
+							};
+						};
+					};
+				};
+			};
+		};
 	};
 
 	timer {
