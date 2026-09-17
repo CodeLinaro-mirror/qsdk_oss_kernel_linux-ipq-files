@@ -65,6 +65,10 @@
 #define QP_USXG_P1_FUNC_RESET			BIT(1)
 #define QP_USXG_P0_FUNC_RESET			BIT(0)
 
+#define SERDES_RX_AFE_2				0x1f1
+#define RX_AFE_RES1_MASK			GENMASK(3, 0)
+#define RX_AFE_RES1_VAL				0x7
+
 /* XPCS MMD3 registers */
 #define XPCS_CONTROL2				0x7
 #define XPCS_TYPE_MASK				GENMASK(3, 0)
@@ -442,6 +446,18 @@ static int qce2204_pcs_set_mode(struct qce2204_pcs *qce2204, phy_interface_t ifm
 	unsigned int hw_ifmode, op3_mask = 0;
 	bool set_sgmii_mac = false;
 	int ret;
+
+	/* RX equalization configuration for overspeed mode */
+	if (ifmode == PHY_INTERFACE_MODE_10GBASER && qce2204->overspeed) {
+		ret = mdiodev_c45_modify(qce2204->mdiodev, MDIO_MMD_PMAPMD, SERDES_RX_AFE_2,
+					 RX_AFE_RES1_MASK, FIELD_PREP(RX_AFE_RES1_MASK,
+								      RX_AFE_RES1_VAL));
+		if (ret) {
+			dev_err(&qce2204->mdiodev->dev,
+				"Failed to set RX AFE res configuration.\n");
+			return ret;
+		}
+	}
 
 	ret = qce2204_set_msldo(qce2204, ifmode);
 	if (ret) {
