@@ -91,7 +91,8 @@ struct lm_svc_ctx {
 	struct list_head clients_feature_list;
 	struct list_head soc_hw_feature_list;
 	struct list_head devices_list;     /* List of registered devices */
-	int device_count;                  /* Count of registered devices */
+	int device_count;                  /* Highest stable device ID allocated */
+	int active_device_count;           /* Number of currently connected devices */
 	bool license_feature;
 	bool license_buf_valid;
 	void *license_buf;
@@ -222,8 +223,10 @@ struct lm_license_check_cbor {
 
 struct device_info {
 	int domain_num;      /* PCIe domain number (-1 for SoC) */
-	int attach_num;      /* Sequential attach number (1, 2, 3... for PCIe devices, -1 for SoC) */
+	int attach_num;      /* Stable attach number for this device */
+	u8 device_id;        /* Stable userspace device ID */
 	bool is_soc;         /* Flag to identify if this is SoC */
+	bool connected;     /* Device is currently connected */
 	struct list_head node;
 };
 
@@ -237,6 +240,7 @@ struct device_info {
 #define GET_TOBEDEL_LICENSES	_IOWR('L', 8, struct lm_get_toBeDel_lic)
 #define LICENSE_CHECK		_IOWR('L', 9, struct lm_license_check_cbor)
 #define DEVICE_COUNT		_IOR('L', 10, int)
+#define ACTIVE_DEVICE_COUNT	_IOR('L', 11, int)
 
 enum req_type {
 	INTERNAL,

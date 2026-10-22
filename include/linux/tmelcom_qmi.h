@@ -49,6 +49,7 @@ enum tmelcom_qmi_event {
  */
 struct tmelcom_qmi_notify_data {
 	int domain_num;
+	int attach_num;
 	enum tmelcom_qmi_event event;
 };
 
