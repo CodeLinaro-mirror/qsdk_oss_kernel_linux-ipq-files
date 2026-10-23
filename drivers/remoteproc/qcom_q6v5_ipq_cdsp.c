@@ -265,7 +265,8 @@ struct cdsp_smem_region {
  * @lpm_wq, @lpm_work: Workqueue/work item processing LPM requests
  * @lock: Serialises PAS start/stop, LPM isolate/restore and DCVS voltage-set
  * @pas_active: True for the whole PAS start()->stop() window
- * @lpm_active_cx, @lpm_active_mx: True while LPM independently holds the cx/mx vote
+ * @cx_enabled, @mx_enabled: True while this driver's single vote on the cx/mx regulator is
+ *	held; changed only after the regulator call succeeds
  * @nsp_up: Defensive duplicate-IRQ / DCVS-drop tracking of LPM's last-known state
  */
 struct cdsp_pas_priv {
@@ -311,8 +312,8 @@ struct cdsp_pas_priv {
 
 	struct mutex lock;
 	bool pas_active;
-	bool lpm_active_cx;
-	bool lpm_active_mx;
+	bool cx_enabled;
+	bool mx_enabled;
 	bool nsp_up;
 };
 
@@ -512,6 +513,64 @@ send_response:
 }
 
 /**
+ * cdsp_rail_enable() - Take this driver's vote on a rail, once
+ * @priv: Driver context, called with priv->lock held
+ * @reg: Rail regulator, may be NULL for an optional rail
+ * @enabled: Vote state for @reg, set only if the enable succeeds
+ * @name: Rail name for the error message
+ *
+ * Return: 0 on success or if the vote is already held, else the error from
+ * regulator_enable().
+ */
+static int cdsp_rail_enable(struct cdsp_pas_priv *priv, struct regulator *reg,
+			    bool *enabled, const char *name)
+{
+	int ret;
+
+	if (!reg || *enabled)
+		return 0;
+
+	ret = regulator_enable(reg);
+	if (ret) {
+		dev_err(priv->dev, "failed to enable %s: %d\n", name, ret);
+		return ret;
+	}
+
+	*enabled = true;
+
+	return 0;
+}
+
+/**
+ * cdsp_rail_disable() - Drop this driver's vote on a rail, if held
+ * @priv: Driver context, called with priv->lock held
+ * @reg: Rail regulator, may be NULL for an optional rail
+ * @enabled: Vote state for @reg, cleared only if the disable succeeds
+ * @name: Rail name for the error message
+ *
+ * Return: 0 on success or if no vote is held, else the error from
+ * regulator_disable().
+ */
+static int cdsp_rail_disable(struct cdsp_pas_priv *priv, struct regulator *reg,
+			     bool *enabled, const char *name)
+{
+	int ret;
+
+	if (!reg || !*enabled)
+		return 0;
+
+	ret = regulator_disable(reg);
+	if (ret) {
+		dev_err(priv->dev, "failed to disable %s: %d\n", name, ret);
+		return ret;
+	}
+
+	*enabled = false;
+
+	return 0;
+}
+
+/**
  * cdsp_execute_isolation_sequence() - MPM isolation bit-bang + regulator disable
  * @priv: Driver context
  * @full_pc: true to also isolate/disable the MX rail
@@ -519,9 +578,9 @@ send_response:
  * Processes NSP/CX rail first (always), then MXC/MX rail (FULL_PC mode
  * only). The regulator is disabled unconditionally on every cycle -- Q6
  * genuinely wants the rail powered down while isolated, cycling this many
- * times a second during normal runtime. cdsp_pas_start()/cdsp_pas_handover()
- * consult lpm_active_cx/lpm_active_mx before enabling/disabling the same
- * regulator themselves, so the two paths never double-toggle it.
+ * times a second during normal runtime. The disable goes through
+ * cdsp_rail_disable(), so a rail whose enable failed earlier is never
+ * disabled a second time.
  */
 static void cdsp_execute_isolation_sequence(struct cdsp_pas_priv *priv, bool full_pc)
 {
@@ -531,6 +590,7 @@ static void cdsp_execute_isolation_sequence(struct cdsp_pas_priv *priv, bool ful
 		VDD_RAIL_ISO_CTRL(VDD_RAIL_MX),  /* MXC/MX rail - FULL_PC only */
 	};
 	struct regulator *regulators[] = { priv->cx, priv->mx };
+	bool *enabled[] = { &priv->cx_enabled, &priv->mx_enabled };
 	struct regmap *mpm_map = priv->mpm_regmap;
 	int ret, i;
 	u32 val;
@@ -567,20 +627,10 @@ static void cdsp_execute_isolation_sequence(struct cdsp_pas_priv *priv, bool ful
 		/* Step 7: Freeze outputs */
 		regmap_update_bits(mpm_map, iso, ISO_FREEZE_OUTPUT, ISO_FREEZE_OUTPUT);
 
-		/* Step 8: Drop the LPM vote and disable the rail */
-		if (i == 0)
-			priv->lpm_active_cx = false;
-		else
-			priv->lpm_active_mx = false;
-
-		if (regulators[i]) {
-			ret = regulator_disable(regulators[i]);
-			if (ret)
-				dev_err(priv->dev, "failed to disable %s rail: %d\n",
-					i == 0 ? "CX" : "MX", ret);
-			else
-				usleep_range(8000, 10000);
-		}
+		/* Step 8: Disable the rail */
+		ret = cdsp_rail_disable(priv, regulators[i], enabled[i], i == 0 ? "CX" : "MX");
+		if (!ret)
+			usleep_range(8000, 10000);
 	}
 
 	dev_dbg(priv->dev, "isolation sequence complete (%s mode)\n",
@@ -594,8 +644,13 @@ static void cdsp_execute_isolation_sequence(struct cdsp_pas_priv *priv, bool ful
  *
  * FULL_PC: Restores MXC (MX) rail first, then NSP (CX) rail
  * LONG_APCR: Restores NSP (CX) rail only
+ *
+ * Return: 0 on success. If a rail cannot be enabled, returns the error before
+ * releasing isolation on that rail, leaving it isolated with power-up reset
+ * asserted. Rails enabled earlier in this sequence are disabled again, so the
+ * votes stay balanced and the caller is expected to recover through SSR.
  */
-static void cdsp_execute_restoration_sequence(struct cdsp_pas_priv *priv, bool full_pc)
+static int cdsp_execute_restoration_sequence(struct cdsp_pas_priv *priv, bool full_pc)
 {
 	int start_rail = full_pc ? 0 : 1;
 	unsigned int iso_regs[] = {
@@ -603,6 +658,7 @@ static void cdsp_execute_restoration_sequence(struct cdsp_pas_priv *priv, bool f
 		VDD_RAIL_ISO_CTRL(VDD_RAIL_CX),  /* NSP/CX rail - always restored */
 	};
 	struct regulator *regulators[] = { priv->mx, priv->cx };
+	bool *enabled[] = { &priv->mx_enabled, &priv->cx_enabled };
 	struct regmap *mpm_map = priv->mpm_regmap;
 	int ret, i;
 
@@ -614,18 +670,14 @@ static void cdsp_execute_restoration_sequence(struct cdsp_pas_priv *priv, bool f
 		regmap_update_bits(mpm_map, iso, ISO_PWR_UP_RESET, ISO_PWR_UP_RESET);
 
 		/* Step 2: Vote the rail on while reset is asserted */
-		if (regulators[i]) {
-			ret = regulator_enable(regulators[i]);
-			if (ret)
-				dev_err(priv->dev, "failed to enable %s: %d\n",
-					is_mx ? "MX" : "CX", ret);
-			else
-				usleep_range(8000, 10000);
+		ret = cdsp_rail_enable(priv, regulators[i], enabled[i], is_mx ? "MX" : "CX");
+		if (ret) {
+			while (--i >= start_rail)
+				cdsp_rail_disable(priv, regulators[i], enabled[i],
+						  i == 0 ? "MX" : "CX");
+			return ret;
 		}
-		if (is_mx)
-			priv->lpm_active_mx = true;
-		else
-			priv->lpm_active_cx = true;
+		usleep_range(8000, 10000);
 
 		/* Step 3: Clear power-up reset */
 		regmap_update_bits(mpm_map, iso, ISO_PWR_UP_RESET, 0);
@@ -645,6 +697,8 @@ static void cdsp_execute_restoration_sequence(struct cdsp_pas_priv *priv, bool f
 
 	dev_dbg(priv->dev, "restoration sequence complete (%s mode)\n",
 		start_rail == 0 ? "FULL_PC" : "LONG_APCR");
+
+	return 0;
 }
 
 /**
@@ -652,8 +706,8 @@ static void cdsp_execute_restoration_sequence(struct cdsp_pas_priv *priv, bool f
  * @priv: Driver context, called with priv->lock held
  *
  * Runs the isolation + regulator-drop sequence first, then completes the
- * MPM 4-phase handshake -- the lpm_active_cx/mx state is settled before the
- * handshake is acknowledged, not after.
+ * MPM 4-phase handshake -- the cx_enabled/mx_enabled state is settled before
+ * the handshake is acknowledged, not after.
  */
 static void cdsp_lpm_shutdown_sequence(struct cdsp_pas_priv *priv)
 {
@@ -690,8 +744,12 @@ static void cdsp_lpm_shutdown_sequence(struct cdsp_pas_priv *priv)
 /**
  * cdsp_lpm_restore_sequence() - Handle a power restore request from CDSP
  * @priv: Driver context, called with priv->lock held
+ *
+ * Return: 0 on success, or the error if a rail could not be enabled or the
+ * handshake timed out, in which case the caller must trigger recovery.
+ * BRINGUP_ACK is not sent if a rail could not be enabled.
  */
-static void cdsp_lpm_restore_sequence(struct cdsp_pas_priv *priv)
+static int cdsp_lpm_restore_sequence(struct cdsp_pas_priv *priv)
 {
 	struct regmap *mpm_map = priv->mpm_regmap;
 	bool is_full_pc = cdsp_is_full_pc_mode(priv);
@@ -700,7 +758,15 @@ static void cdsp_lpm_restore_sequence(struct cdsp_pas_priv *priv)
 
 	dev_dbg(priv->dev, "LPM: starting power restore sequence\n");
 
-	cdsp_execute_restoration_sequence(priv, is_full_pc);
+	ret = cdsp_execute_restoration_sequence(priv, is_full_pc);
+	if (ret) {
+		/*
+		 * There is no error channel back to Q6 for LPM (SMEM carries
+		 * DCVS only), so do not ack the bringup request.
+		 */
+		dev_err(priv->dev, "power restore failed: %d, bringup not acknowledged\n", ret);
+		return ret;
+	}
 
 	/* Assert BRINGUP_ACK */
 	regmap_update_bits(mpm_map, CLIENT_RSC_HDSHK(0), MPM_BRINGUP_ACK, MPM_BRINGUP_ACK);
@@ -711,7 +777,7 @@ static void cdsp_lpm_restore_sequence(struct cdsp_pas_priv *priv)
 				       MPM_POLL_SLEEP_US, MPM_POLL_TIMEOUT_US);
 	if (ret) {
 		dev_err(priv->dev, "timeout waiting for BRINGUP_REQ clear\n");
-		return;
+		return ret;
 	}
 
 	/* Clear BRINGUP_ACK */
@@ -720,6 +786,8 @@ static void cdsp_lpm_restore_sequence(struct cdsp_pas_priv *priv)
 	priv->nsp_up = true;
 
 	dev_dbg(priv->dev, "LPM: power restore complete\n");
+
+	return 0;
 }
 
 /**
@@ -755,6 +823,7 @@ static void cdsp_lpm_work_fn(struct work_struct *work)
 	struct cdsp_pas_priv *priv = container_of(work, struct cdsp_pas_priv, lpm_work);
 	u32 hdshk_status;
 	bool is_shutdown;
+	int ret = 0;
 
 	synchronize_irq(priv->dcvs_irq);
 
@@ -789,11 +858,15 @@ static void cdsp_lpm_work_fn(struct work_struct *work)
 			dev_warn(priv->dev, "spurious bringup request, already restored\n");
 			goto out_unlock;
 		}
-		cdsp_lpm_restore_sequence(priv);
+		ret = cdsp_lpm_restore_sequence(priv);
 	}
 
 out_unlock:
 	mutex_unlock(&priv->lock);
+
+	/* Q6 is stuck waiting for the bringup ack; recover via SSR (needs priv->lock to stop) */
+	if (ret)
+		rproc_report_crash(priv->rproc, RPROC_FATAL_ERROR);
 }
 
 static const struct regmap_config cdsp_rscc_regmap_config = {
@@ -892,7 +965,7 @@ release_dtb_firmware:
 }
 
 /**
- * cdsp_pas_handover() - Drop the PAS regulator vote, gated by the LPM state machine
+ * cdsp_pas_handover() - Drop this driver's regulator votes
  *
  * Registered as the qcom_q6v5 handover callback and also invoked directly
  * and synchronously from cdsp_pas_stop() -- IPQ9650 has no AOSS, so the
@@ -907,10 +980,8 @@ static void cdsp_pas_handover(struct qcom_q6v5 *q6v5)
 
 	priv->pas_active = false;
 
-	if (!priv->lpm_active_mx && priv->mx)
-		regulator_disable(priv->mx);
-	if (!priv->lpm_active_cx)
-		regulator_disable(priv->cx);
+	cdsp_rail_disable(priv, priv->mx, &priv->mx_enabled, "MX");
+	cdsp_rail_disable(priv, priv->cx, &priv->cx_enabled, "CX");
 
 	mutex_unlock(&priv->lock);
 }
@@ -969,17 +1040,16 @@ static int cdsp_pas_start(struct rproc *rproc)
 
 	priv->pas_active = true;
 
-	if (!priv->lpm_active_cx) {
-		ret = regulator_enable(priv->cx);
-		if (ret)
-			goto clear_pas_active;
-	}
+	ret = cdsp_rail_enable(priv, priv->cx, &priv->cx_enabled, "CX");
+	if (ret)
+		goto clear_pas_active;
 
-	if (!priv->lpm_active_mx && priv->mx) {
-		ret = regulator_enable(priv->mx);
-		if (ret)
-			goto disable_cx;
-	}
+	ret = cdsp_rail_enable(priv, priv->mx, &priv->mx_enabled, "MX");
+	if (ret)
+		goto disable_cx;
+
+	/* Rails are up and Q6 boots un-isolated, whatever a past LPM failure left behind */
+	priv->nsp_up = true;
 
 	ret = qcom_pas_auth_and_reset(CDSP_DTB_PAS_ID);
 	if (ret) {
@@ -1038,6 +1108,7 @@ wait_for_start:
 	mutex_lock(&priv->lock);
 
 	if (ret) {
+		priv->nsp_up = false;
 		dev_err(priv->dev, "start timed out\n");
 		cdsp_dump_start_timeout_diagnostics(priv);
 	}
@@ -1053,12 +1124,11 @@ wait_for_start:
 	return ret;
 
 disable_mx:
-	if (!priv->lpm_active_mx && priv->mx)
-		regulator_disable(priv->mx);
+	cdsp_rail_disable(priv, priv->mx, &priv->mx_enabled, "MX");
 disable_cx:
-	if (!priv->lpm_active_cx)
-		regulator_disable(priv->cx);
+	cdsp_rail_disable(priv, priv->cx, &priv->cx_enabled, "CX");
 clear_pas_active:
+	priv->nsp_up = false;
 	priv->pas_active = false;
 	mutex_unlock(&priv->lock);
 	qcom_q6v5_unprepare(&priv->q6v5);
@@ -1388,10 +1458,8 @@ static void cdsp_pas_remove(struct platform_device *pdev)
 
 	/* Belt-and-braces: the normal path already dropped both votes via cdsp_pas_stop() */
 	mutex_lock(&priv->lock);
-	if (priv->mx && (priv->pas_active || priv->lpm_active_mx))
-		regulator_disable(priv->mx);
-	if (priv->pas_active || priv->lpm_active_cx)
-		regulator_disable(priv->cx);
+	cdsp_rail_disable(priv, priv->mx, &priv->mx_enabled, "MX");
+	cdsp_rail_disable(priv, priv->cx, &priv->cx_enabled, "CX");
 	mutex_unlock(&priv->lock);
 
 	device_init_wakeup(&pdev->dev, false);
