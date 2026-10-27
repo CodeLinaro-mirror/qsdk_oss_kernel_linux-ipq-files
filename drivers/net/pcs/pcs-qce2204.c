@@ -792,6 +792,9 @@ static int qce2204_pcs_config(struct phylink_pcs *pcs,
 	}
 
 	if (ret == 0) {
+		/* Save current mode */
+		qce2204->curr_mode = ifmode;
+
 		/* Set raw clock to 312.5M or 125M */
 		ret = clk_set_rate(qce2204->raw_clk[QCE2204_PCS_RX_CLK].hw_clk.clk, rate);
 		if (ret) {
@@ -805,11 +808,8 @@ static int qce2204_pcs_config(struct phylink_pcs *pcs,
 			return ret;
 		}
 
-		/* Save current mode */
-		qce2204->curr_mode = ifmode;
 		dev_dbg(&qce2204->mdiodev->dev,
 			"PCS mode configured to %s\n", phy_modes(ifmode));
-
 	}
 
 	return ret;
