@@ -444,7 +444,8 @@ extern struct qmi_elem_info qmi_tme_read_multi_fuses_resp_msg_v01_ei[];
 /* Domain to attach number mapping node */
 struct domain_attach_node {
 	u32 domain_num;           /* PCIe domain number */
-	int attach_num;           /* Attach number (1-based, position in sorted list) */
+	int attach_num;           /* Stable attach number for this domain */
+	bool connected;          /* Domain is currently connected */
 	struct list_head list;    /* Kernel list linkage */
 };
 
@@ -470,6 +471,7 @@ struct tmelcom_qmi_client {
 	struct qmi_handle qmi;
 	struct platform_device *pdev;
 	int domain_num;
+	int attach_num;
 	u32 instance_id;
 	struct sockaddr_qrtr sq;
 	struct list_head node;
