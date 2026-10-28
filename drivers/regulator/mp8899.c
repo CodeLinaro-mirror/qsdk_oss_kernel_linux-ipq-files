@@ -5,6 +5,7 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
+#include <linux/delay.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/init.h>
@@ -599,6 +600,46 @@ static int mp8899_parse_cb(struct device_node *np,
 			   struct regulator_config *config);
 
 /**
+ * mp8899_buck_enable() - Enable a buck, retrying transient I2C failures
+ * @rdev: Regulator device
+ *
+ * The enable is a read-modify-write of SYSTEM1 over I2C, which can fail
+ * sporadically (e.g. -ENXIO on a NACK). Retry a few times and, if it still
+ * fails, log the SYSTEM1 state so the failure can be root-caused. The error is
+ * returned to the regulator core so consumers see that the rail is not on.
+ *
+ * Return: 0 on success, else the error from the last enable attempt.
+ */
+static int mp8899_buck_enable(struct regulator_dev *rdev)
+{
+	struct mp8899_regulator_info *info = rdev_get_drvdata(rdev);
+	int buck = rdev_get_id(rdev) + 1;
+	unsigned int system1;
+	int ret, err, i;
+
+	for (i = 1; i <= MP8899_ENABLE_RETRIES; i++) {
+		ret = regulator_enable_regmap(rdev);
+		if (!ret)
+			return 0;
+
+		dev_warn(info->dev, "buck%d enable attempt %d/%d failed: %d\n",
+			 buck, i, MP8899_ENABLE_RETRIES, ret);
+		usleep_range(MP8899_ENABLE_RETRY_US, 2 * MP8899_ENABLE_RETRY_US);
+	}
+
+	err = regmap_read(info->regmap, MP8899_SYSTEM1, &system1);
+	if (err) {
+		dev_err(info->dev, "buck%d enable failed: %d, SYSTEM1 read-back failed: %d\n",
+			buck, ret, err);
+		return ret;
+	}
+
+	dev_err(info->dev, "buck%d enable failed: %d, SYSTEM1=0x%02x\n", buck, ret, system1);
+
+	return ret;
+}
+
+/**
  * mp8899_buck_ops - Regulator operations for MP8899 buck converters
  *
  * Defines the set of operations supported by MP8899 buck converters:
@@ -611,7 +652,7 @@ static int mp8899_parse_cb(struct device_node *np,
  * - Thermal error flag reporting
  */
 static const struct regulator_ops mp8899_buck_ops = {
-	.enable = regulator_enable_regmap,
+	.enable = mp8899_buck_enable,
 	.disable = regulator_disable_regmap,
 	.is_enabled = regulator_is_enabled_regmap,
 	.list_voltage = regulator_list_voltage_linear_range,
