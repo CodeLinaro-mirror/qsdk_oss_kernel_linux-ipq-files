@@ -27,7 +27,7 @@ dtb-$(CONFIG_ARCH_QCOM) += \
 	ipq5210-rdp502.dtb \
 	ipq5210-rdp503.dtb \
 	ipq5210-rdp504.dtb \
-	ipq5210-hm036.dtb \
+	ipq5210-rdp535.dtb \
 	ipq5210-rdp505.dtb \
 	ipq5210-rdp511.dtb \
 	ipq5210-rdp512.dtb \

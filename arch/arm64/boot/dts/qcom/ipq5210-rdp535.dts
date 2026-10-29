@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 /*
- * IPQ5210 HM036 board device tree source
+ * IPQ5210 RDP535 board device tree source
  *
  * Copyright (c) 2020-2021 The Linux Foundation. All rights reserved.
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -18,8 +18,8 @@
 #endif
 
 / {
-	model = "Qualcomm Technologies, Inc. IPQ5210 HM036";
-	compatible = "qcom,ipq5210-hm036", "qcom,ipq5210";
+	model = "Qualcomm Technologies, Inc. IPQ5210 RDP535";
+	compatible = "qcom,ipq5210-rdp535", "qcom,ipq5210";
 
 	aliases {
 		serial0 = &uart1;
