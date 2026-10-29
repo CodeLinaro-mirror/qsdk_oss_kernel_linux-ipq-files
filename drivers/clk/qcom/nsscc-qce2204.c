@@ -2888,7 +2888,7 @@ static int nsscc_qce2204_probe(struct mdio_device *mdiodev)
 	if (ret)
 		return dev_err_probe(&mdiodev->dev, ret, "Failed to assert switch clocks\n");
 
-	ret = qcom_cc_really_probe(&mdiodev->dev, &nsscc_qce2204_desc, regmap);
+	ret = qcom_cc_really_probe_multi(&mdiodev->dev, &nsscc_qce2204_desc, regmap);
 	if (ret)
 		return dev_err_probe(&mdiodev->dev, ret, "Failed to register clocks\n");
 
