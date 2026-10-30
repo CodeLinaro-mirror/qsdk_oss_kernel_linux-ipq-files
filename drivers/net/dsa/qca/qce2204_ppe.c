@@ -2189,9 +2189,10 @@ int qce2204_ppe_eg_gen_ctrl_set(struct qce2204_priv *priv,
 
 static int qce2204_config_mdio_backpressure_gpio(struct qce2204_priv *priv)
 {
+	const int soc_addr = QCE2204_MDIO_SOC_ADDR(priv->addr);
 	int ret;
 
-	ret = qce2204_mdio_write(priv->bus, QCE2204_MDIO_SOC_PHY_ADDR,
+	ret = qce2204_mdio_write(priv->bus, soc_addr,
 				 QCE2204_GPIO18_CFG_REG,
 				 QCE2204_GPIO_MDIO_BACKPRESSURE_CFG);
 	if (ret) {
@@ -2202,7 +2203,7 @@ static int qce2204_config_mdio_backpressure_gpio(struct qce2204_priv *priv)
 		return ret;
 	}
 
-	ret = qce2204_mdio_write(priv->bus, QCE2204_MDIO_SOC_PHY_ADDR,
+	ret = qce2204_mdio_write(priv->bus, soc_addr,
 				 QCE2204_GPIO19_CFG_REG,
 				 QCE2204_GPIO_MDIO_BACKPRESSURE_CFG);
 	if (ret) {
