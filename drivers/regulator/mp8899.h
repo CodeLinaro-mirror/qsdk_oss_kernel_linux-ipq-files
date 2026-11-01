@@ -78,6 +78,10 @@
 #define MP8899_SHUTDOWN_DELAY_EN_MASK	BIT(1)
 #define MP8899_OP_BIT_MASK		BIT(0)
 
+/* Retry policy for transient I2C failures while enabling a buck */
+#define MP8899_ENABLE_RETRIES		3
+#define MP8899_ENABLE_RETRY_US		500
+
 /* SYSTEM2 Register Bit Definitions */
 #define MP8899_FREQ_MASK		GENMASK(7, 5)
 #define MP8899_I2C_ADDR_MASK		GENMASK(4, 0)

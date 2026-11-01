@@ -81,6 +81,7 @@ static int domain_to_attach_num(u32 domain)
 		if (node->domain_num == domain)
 			return node->attach_num;
 	}
+
 	return -1;
 }
 
@@ -91,25 +92,28 @@ static int domain_to_attach_num(u32 domain)
  * Registers the domain in sorted order in the linked list and reassigns attach numbers
  * for all nodes based on their position. Must be called with tmelcom_qmi_clients_lock held.
  */
-static void register_domain_attach_num(u32 new_domain)
+static int register_domain_attach_num(u32 new_domain)
 {
 	struct domain_attach_node *new_node, *pos;
 	int next_attach_num = 1;
 
 	/* Check if domain already exists */
 	list_for_each_entry(pos, &domain_attach_list, list) {
-		if (pos->domain_num == new_domain)
-			return;  /* Already exists */
+		if (pos->domain_num == new_domain) {
+			pos->connected = true;
+			return 0;
+		}
 	}
 
 	/* Allocate new node */
 	new_node = kzalloc(sizeof(*new_node), GFP_KERNEL);
 	if (!new_node) {
 		pr_err("tmelcom_qmi: Failed to allocate domain_attach_node\n");
-		return;
+		return -ENOMEM;
 	}
 
 	new_node->domain_num = new_domain;
+	new_node->connected = true;
 	INIT_LIST_HEAD(&new_node->list);
 
 	/* Calculate next attach_num based on current list size (discovery order) */
@@ -120,7 +124,45 @@ static void register_domain_attach_num(u32 new_domain)
 
 	/* Add at end to maintain discovery order */
 	list_add_tail(&new_node->list, &domain_attach_list);
+
+	return 0;
 }
+
+/**
+ * unregister_domain_attach_num() - Unregister domain and reassign attach numbers
+ * @domain: The PCIe domain to remove
+ *
+ * Must be called with tmelcom_qmi_clients_lock held.
+ */
+static void unregister_domain_attach_num(u32 domain)
+{
+	struct domain_attach_node *node;
+
+	list_for_each_entry(node, &domain_attach_list, list) {
+		if (node->domain_num != domain)
+			continue;
+
+		node->connected = false;
+		return;
+	}
+}
+
+/**
+ * free_domain_attach_list() - Free all retained domain mappings
+ *
+ * Must be called with tmelcom_qmi_clients_lock held after all clients
+ * have been removed.
+ */
+static void free_domain_attach_list(void)
+{
+	struct domain_attach_node *node, *tmp;
+
+	list_for_each_entry_safe(node, tmp, &domain_attach_list, list) {
+		list_del(&node->list);
+		kfree(node);
+	}
+}
+
 
 /* ===== QMI Element Info Arrays ===== */
 /* Copied from qmi_tme_service_v01.c */
@@ -3151,13 +3193,17 @@ static int tmelcom_qmi_probe(struct platform_device *pdev)
 
 	client->connected = true;
 
-	/* NOW add to global list with fully initialized client */
+	/* Register domain and assign attach number before adding the client */
 	mutex_lock(&tmelcom_qmi_clients_lock);
+	ret = register_domain_attach_num(client->domain_num);
+	if (ret) {
+		mutex_unlock(&tmelcom_qmi_clients_lock);
+		goto err_release_qmi;
+	}
+	client->attach_num = domain_to_attach_num(client->domain_num);
+
+	/* Add the fully initialized client to the global list */
 	list_add_tail(&client->node, &tmelcom_qmi_clients);
-
-	/* Register domain and assign attach number */
-	register_domain_attach_num(client->domain_num);
-
 	mutex_unlock(&tmelcom_qmi_clients_lock);
 
 	ret = tmelcom_qmi_get_chip_params(client, &client->chip_id,
@@ -3252,6 +3298,7 @@ static int tmelcom_qmi_probe(struct platform_device *pdev)
 	{
 		struct tmelcom_qmi_notify_data notify_data = {
 			.domain_num = client->domain_num,
+			.attach_num = client->attach_num,
 			.event = TMELCOM_QMI_CLIENT_CONNECTED,
 		};
 		blocking_notifier_call_chain(&tmelcom_qmi_notifier_list,
@@ -3286,6 +3333,7 @@ static int tmelcom_qmi_remove(struct platform_device *pdev)
 	{
 		struct tmelcom_qmi_notify_data notify_data = {
 			.domain_num = client->domain_num,
+			.attach_num = client->attach_num,
 			.event = TMELCOM_QMI_CLIENT_DISCONNECTED,
 		};
 		blocking_notifier_call_chain(&tmelcom_qmi_notifier_list,
@@ -3298,6 +3346,7 @@ static int tmelcom_qmi_remove(struct platform_device *pdev)
 	/* Remove from global list */
 	mutex_lock(&tmelcom_qmi_clients_lock);
 	list_del(&client->node);
+	unregister_domain_attach_num(client->domain_num);
 	mutex_unlock(&tmelcom_qmi_clients_lock);
 
 	atomic_dec(&client_count);
@@ -3556,6 +3605,11 @@ static void __exit tmelcom_qmi_exit(void)
 
 	qmi_handle_release(&lookup_client);
 	platform_driver_unregister(&tmelcom_qmi_driver);
+
+	mutex_lock(&tmelcom_qmi_clients_lock);
+	free_domain_attach_list();
+	mutex_unlock(&tmelcom_qmi_clients_lock);
+
 	debugfs_remove_recursive(tmelcom_qmi_debugfs);
 
 	/* Remove sysfs root */

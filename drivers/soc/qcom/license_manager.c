@@ -805,19 +805,31 @@ EXPORT_SYMBOL_GPL(lm_free_license);
  */
 static int validate_device_id(struct lm_svc_ctx *svc, u8 device_id)
 {
-	if (device_id < 1) {
-		dev_err(svc->dev, "Invalid device_id: %d (must be >= 1)\n", device_id);
-		return -EINVAL;
-	}
+	struct device_info *dev_info;
+	unsigned long flags;
+	int ret = -EINVAL;
 
-	if (device_id > svc->device_count) {
-		dev_err(svc->dev, "Invalid device_id: %d (exceeds device_count %d)\n",
-			device_id, svc->device_count);
+	if (!device_id)
 		return -EINVAL;
-	}
 
-	return 0;
+	spin_lock_irqsave(&device_list_lock, flags);
+	list_for_each_entry(dev_info, &svc->devices_list, node) {
+		if (dev_info->device_id != device_id)
+			continue;
+
+		ret = dev_info->connected ? 0 : -ENODEV;
+		break;
+	}
+	spin_unlock_irqrestore(&device_list_lock, flags);
+
+	if (ret == -EINVAL)
+		dev_err(svc->dev, "Invalid device_id: %d\n", device_id);
+	else if (ret == -ENODEV)
+		dev_err(svc->dev, "Device_id %d is no longer connected\n", device_id);
+
+	return ret;
 }
+
 
 static int lm_install_license(struct lm_svc_ctx *svc, const char *filename,
 			      struct lm_install_resp *install_resp, u8 device_id,
@@ -875,9 +887,6 @@ static int lm_install_license(struct lm_svc_ctx *svc, const char *filename,
 						&install_resp->ident_len,
 						&install_resp->flags);
 	} else if (device_id > 1) {
-		/* Attach: attach_num = device_id - 1 */
-		int attach_num = device_id - 1;
-
 		ret = tmelcom_qmi_lic_install(attach_num, lic_data_buf,
 					       license->size, operation,
 					       (u8 *)&install_resp->identifier,
@@ -917,7 +926,7 @@ static int lm_install_licenses_to_tmel(struct lm_install_info *install_info,
 
 	/* For Attach (device_id > 1), check if QMI client is ready */
 	if (device_id > 1) {
-		int check_attach_num = device_id - 1;
+		int check_attach_num = attach_num;
 
 		if (!tmelcom_qmi_is_client_ready(check_attach_num)) {
 			dev_warn(dev,
@@ -946,13 +955,15 @@ static int lm_install_licenses_to_tmel(struct lm_install_info *install_info,
 	ret = request_firmware_into_buf(&licenseinfo, license_info_path, dev,
 					lic_info_buf, MAX_LICENSE_INFO_SIZE);
 
-	if(ret || !licenseinfo->data || !licenseinfo->size) {
-		/* if ret is zero, then call release_firmware */
-		if (!ret)
-			release_firmware(licenseinfo);
+	if (ret) {
 		kfree(lic_info_buf);
-		/* Return success (0) instead of error - missing licenses is not an error */
-		return 0;
+		return ret == -ENOENT ? 0 : ret;
+	}
+
+	if (!licenseinfo->data || !licenseinfo->size) {
+		release_firmware(licenseinfo);
+		kfree(lic_info_buf);
+		return -ENOENT;
 	}
 
 	file_count = lm_check_license_info(licenseinfo, &ptr);
@@ -1416,13 +1427,37 @@ static long lm_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			}
 		break;
 
-		case DEVICE_COUNT:
-			ret = put_user(svc->device_count, (int __user *)arg);
+		case DEVICE_COUNT: {
+			unsigned long flags;
+			int device_count;
+
+			spin_lock_irqsave(&device_list_lock, flags);
+			device_count = svc->device_count;
+			spin_unlock_irqrestore(&device_list_lock, flags);
+
+			ret = put_user(device_count, (int __user *)arg);
 			if (ret) {
 				dev_err(svc->dev, "IOCTL: Get device count failed\n");
 				return ret;
 			}
-		break;
+			break;
+		}
+
+		case ACTIVE_DEVICE_COUNT: {
+			unsigned long flags;
+			int active_count;
+
+			spin_lock_irqsave(&device_list_lock, flags);
+			active_count = svc->active_device_count;
+			spin_unlock_irqrestore(&device_list_lock, flags);
+
+			ret = put_user(active_count, (int __user *)arg);
+			if (ret) {
+				dev_err(svc->dev, "IOCTL: Get active device count failed\n");
+				return ret;
+			}
+			break;
+		}
 
 		case LICENSE_INSTALL: {
 			struct lm_install_info *lm_install_info;
@@ -1940,13 +1975,36 @@ static ssize_t show_device_count(struct kobject *k,
 				  struct kobj_attribute *attr, char *buf)
 {
 	struct lm_svc_ctx *svc = lm_svc;
+	unsigned long flags;
+	int count;
 
-	return scnprintf(buf, PAGE_SIZE, "%d\n", svc->device_count);
+	spin_lock_irqsave(&device_list_lock, flags);
+	count = svc->device_count;
+	spin_unlock_irqrestore(&device_list_lock, flags);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", count);
 }
 
 /* Define the device_count attribute */
 static struct kobj_attribute lm_device_count_attr =
 	__ATTR(device_count, 0400, show_device_count, NULL);
+
+static ssize_t show_active_device_count(struct kobject *k,
+					struct kobj_attribute *attr, char *buf)
+{
+	struct lm_svc_ctx *svc = lm_svc;
+	unsigned long flags;
+	int count;
+
+	spin_lock_irqsave(&device_list_lock, flags);
+	count = svc->active_device_count;
+	spin_unlock_irqrestore(&device_list_lock, flags);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", count);
+}
+
+static struct kobj_attribute lm_active_device_count_attr =
+	__ATTR(active_device_count, 0400, show_active_device_count, NULL);
 
 static void lm_qmi_svc_bye_cb(struct qmi_handle *qmi, unsigned int node)
 {
@@ -1975,39 +2033,50 @@ static void lm_qmi_svc_bye_cb(struct qmi_handle *qmi, unsigned int node)
  *
  * Return: device_id on success, 0 on failure
  */
-static u8 register_device_in_list(struct lm_svc_ctx *svc, int domain_num, bool is_soc)
+static u8 register_device_in_list(struct lm_svc_ctx *svc, int domain_num,
+					 bool is_soc, int attach_num)
 {
+	struct device_info *dev_info;
 	struct device_info *new_dev;
-	u8 device_id;
-	int attach_num = 0;
+	list_for_each_entry(dev_info, &svc->devices_list, node) {
+		if (dev_info->domain_num != domain_num || dev_info->is_soc != is_soc)
+			continue;
 
-	/* Allocate new device info */
+		if (!dev_info->connected) {
+			dev_info->connected = true;
+			svc->active_device_count++;
+		}
+		return dev_info->device_id;
+	}
+
+	if (!is_soc && attach_num < 1) {
+		pr_err("Invalid attach number %d for domain %d\n",
+		       attach_num, domain_num);
+		return 0;
+	}
+
+	if (!is_soc && attach_num >= U8_MAX)
+		return 0;
+
+	if (svc->device_count == U8_MAX)
+		return 0;
+
 	new_dev = kzalloc(sizeof(*new_dev), GFP_ATOMIC);
 	if (!new_dev)
 		return 0;
 
 	new_dev->domain_num = domain_num;
+	new_dev->attach_num = attach_num;
+	/* Keep the SoC at device ID 1; endpoint IDs follow attach numbers. */
+	new_dev->device_id = is_soc ? 1 : attach_num + 1;
+	if (new_dev->device_id > svc->device_count)
+		svc->device_count = new_dev->device_id;
 	new_dev->is_soc = is_soc;
-
-	/* Add to list and assign device_id based on position */
+	new_dev->connected = true;
+	svc->active_device_count++;
 	list_add_tail(&new_dev->node, &svc->devices_list);
 
-	/* Count position in list to get device_id and attach_num */
-	device_id = 0;
-	list_for_each_entry(new_dev, &svc->devices_list, node) {
-		device_id++;
-		/* For attach, attach_num is sequential (1, 2, 3...) */
-		if (!new_dev->is_soc) {
-			attach_num++;
-			new_dev->attach_num = attach_num;
-		} else {
-			new_dev->attach_num = -1;
-		}
-	}
-
-	/* Update device count */
-	svc->device_count = device_id;
-	return device_id;
+	return new_dev->device_id;
 }
 
 /**
@@ -2017,40 +2086,21 @@ static u8 register_device_in_list(struct lm_svc_ctx *svc, int domain_num, bool i
  *
  * Must be called with device_list_lock held
  *
- * Removes the device from the list and recalculates device_count and
- * attach_num for all remaining devices to maintain consistency.
+ * Retains the device mapping and marks the device as not connected.
  */
 static void unregister_device_from_list(struct lm_svc_ctx *svc, int domain_num)
 {
-	struct device_info *dev_info, *tmp;
-	u8 device_id;
-	int attach_num;
+	struct device_info *dev_info;
 
-	/* Find and remove the device with matching domain_num */
-	list_for_each_entry_safe(dev_info, tmp, &svc->devices_list, node) {
-		if (dev_info->domain_num == domain_num && !dev_info->is_soc) {
-			list_del(&dev_info->node);
-			kfree(dev_info);
-			break;
-		}
-	}
-
-	/* Recalculate device_id and attach_num for all remaining devices */
-	device_id = 0;
-	attach_num = 0;
 	list_for_each_entry(dev_info, &svc->devices_list, node) {
-		device_id++;
-		/* For attach, attach_num is sequential (1, 2, 3...) */
-		if (!dev_info->is_soc) {
-			attach_num++;
-			dev_info->attach_num = attach_num;
-		} else {
-			dev_info->attach_num = -1;
+		if (dev_info->domain_num == domain_num && !dev_info->is_soc) {
+			if (dev_info->connected) {
+				dev_info->connected = false;
+				svc->active_device_count--;
+			}
+			return;
 		}
 	}
-
-	/* Update device count */
-	svc->device_count = device_id;
 }
 
 /* QMI client notification handler */
@@ -2062,7 +2112,6 @@ static int license_manager_qmi_notify(struct notifier_block *nb,
 	struct device_info *dev_info;
 	unsigned long flags;
 	u8 device_id = 0;
-	int count = 0;
 	bool already_registered = false;
 
 	if (!svc)
@@ -2081,9 +2130,12 @@ static int license_manager_qmi_notify(struct notifier_block *nb,
 
 		/* Check if device already registered */
 		list_for_each_entry(dev_info, &svc->devices_list, node) {
-			count++;
 			if (dev_info->domain_num == notify->domain_num && !dev_info->is_soc) {
-				device_id = count;
+				if (!dev_info->connected) {
+					dev_info->connected = true;
+					svc->active_device_count++;
+				}
+				device_id = dev_info->device_id;
 				already_registered = true;
 				break;
 			}
@@ -2092,7 +2144,7 @@ static int license_manager_qmi_notify(struct notifier_block *nb,
 		/* Register new device if not found */
 		if (!already_registered)
 			device_id = register_device_in_list(svc,
-						notify->domain_num, false);
+						notify->domain_num, false, notify->attach_num);
 
 		spin_unlock_irqrestore(&device_list_lock, flags);
 
@@ -2265,7 +2317,7 @@ static int license_manager_probe(struct platform_device *pdev)
 	{
 		unsigned long flags;
 		spin_lock_irqsave(&device_list_lock, flags);
-		register_device_in_list(svc, -1, true);  /* SoC device with domain_num=-1 */
+		register_device_in_list(svc, -1, true, -1);  /* SoC device with domain_num=-1 */
 		spin_unlock_irqrestore(&device_list_lock, flags);
 	}
 
@@ -2302,6 +2354,10 @@ static int license_manager_probe(struct platform_device *pdev)
 		}
 		if (sysfs_create_file(lm_kobj, &lm_device_count_attr.attr)) {
 			dev_err(dev, "Cannot create device_count sysfs file for lm\n");
+			kobject_put(lm_kobj);
+		}
+		if (sysfs_create_file(lm_kobj, &lm_active_device_count_attr.attr)) {
+			dev_err(dev, "Cannot create active_device_count sysfs file for lm\n");
 			kobject_put(lm_kobj);
 		}
 	} else {

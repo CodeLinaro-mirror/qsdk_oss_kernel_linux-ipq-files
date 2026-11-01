@@ -232,6 +232,9 @@ DEFINE_MUTEX(g_minidump_lock);
  *   needs_staging_buf - true if addr is from a hardened-usercopy restricted
  *			 slab cache (e.g. task_struct) and must be staged
  *			 through a plain kmalloc buffer before copy_to_user()
+ *   meta_node - metadata list node this segment was built from, used to
+ *		 re-validate the segment before read
+ *   meta_size - meta_node->size at open time, to detect slot reuse
  */
 struct dump_segment {
     struct list_head node;
@@ -239,6 +242,8 @@ struct dump_segment {
     size_t size;
     char *name;
     bool needs_staging_buf;
+    struct minidump_metadata_list *meta_node;
+    unsigned long meta_size;
 };
 
 /* struct to store metadata info for
@@ -465,7 +470,7 @@ static int mini_dump_open(struct inode *inode, struct file *file) {
 	struct minidump_metadata_list *cur_node;
 	struct list_head *pos;
 	unsigned long flags;
-	struct dump_segment *segment = NULL;
+	struct dump_segment *segment = NULL, *tmp;
 	int index = 0;
 
 	/* Signal that device has been opened */
@@ -483,7 +488,7 @@ static int mini_dump_open(struct inode *inode, struct file *file) {
 
 	if (!minidump.hdr.seg_size || !minidump.hdr.phy_addr ||
 			!minidump.hdr.type)
-		return -ENOMEM;
+		goto err_free_hdr;
 
 	INIT_LIST_HEAD(&minidump.dump_segments);
 	spin_lock_irqsave(&tlv_msg.spinlock, flags);
@@ -499,8 +504,9 @@ static int mini_dump_open(struct inode *inode, struct file *file) {
 				kmalloc(sizeof(struct dump_segment), GFP_ATOMIC);
 
 			if (!segment) {
+				spin_unlock_irqrestore(&tlv_msg.spinlock, flags);
 				pr_err("\nMinidump: Unable to allocate memory for dump segment");
-				return -ENOMEM;
+				goto err_free_segs;
 			}
 
 			switch (cur_node->type) {
@@ -526,6 +532,8 @@ static int mini_dump_open(struct inode *inode, struct file *file) {
 			}
 
 			segment->addr = cur_node->va;
+			segment->meta_node = cur_node;
+			segment->meta_size = cur_node->size;
 			segment->name = cur_node->name ?
 					kstrdup(cur_node->name, GFP_ATOMIC) : NULL;
 			segment->needs_staging_buf = cur_node->name &&
@@ -545,6 +553,23 @@ static int mini_dump_open(struct inode *inode, struct file *file) {
 	file->private_data = (void *)&minidump;
 
 	return 0;
+
+err_free_segs:
+	list_for_each_entry_safe(segment, tmp, &minidump.dump_segments, node) {
+		list_del(&segment->node);
+		kfree(segment->name);
+		kfree(segment);
+	}
+	minidump.hdr.total_size = 0;
+	minidump.hdr.dump_seg_num = 0;
+err_free_hdr:
+	kfree(minidump.hdr.seg_size);
+	kfree(minidump.hdr.phy_addr);
+	kfree(minidump.hdr.type);
+	minidump.hdr.seg_size = NULL;
+	minidump.hdr.phy_addr = NULL;
+	minidump.hdr.type = NULL;
+	return -ENOMEM;
 }
 
 /*
@@ -592,10 +617,24 @@ static ssize_t mini_dump_read(struct file *file, char __user *buf,
 	struct dumpdev *dfp = (struct dumpdev *) file->private_data;
 	struct dump_segment *segment, *tmp;
 	int copied = 0;
+	unsigned long va, meta_size;
 
 	list_for_each_entry_safe(segment, tmp, &dfp->dump_segments, node) {
 		size_t pending = 0;
-		seg_num ++;
+		seg_num++;
+
+		va = READ_ONCE(segment->meta_node->va);
+		smp_rmb();
+		meta_size = READ_ONCE(segment->meta_node->size);
+		if (va != segment->addr || meta_size != segment->meta_size) {
+			pr_info("Minidump: segment addr %lx invalidated (removed) before read, skipping\n",
+				segment->addr);
+			list_del(&segment->node);
+			kfree(segment->name);
+			kfree(segment);
+			continue;
+		}
+
 		pending = segment->size;
 
 		pr_debug("Minidump: Segment name : %s and addr %lx\n",
@@ -635,7 +674,7 @@ static ssize_t mini_dump_read(struct file *file, char __user *buf,
 		}
 
 		buf = buf + (pending - ret);
-		copied = copied + (pending-ret);
+		copied = copied + (pending - ret);
 
 		list_del(&segment->node);
 		kfree(segment->name);
@@ -746,10 +785,11 @@ int do_dump_minidump(enum minidump_crash_type crashtype)
 		cur_node = list_entry(pos, struct minidump_metadata_list, list);
 		if (cur_node->va != 0) {
 			if (cur_node->name)
-				pr_debug("%s [%lx] ---> ", cur_node->name,
-					 cur_node->va);
+				pr_debug("%s [%lx] size=%lx ---> ", cur_node->name,
+					 cur_node->va, cur_node->size);
 			else
-				pr_debug(" un-named [%lx] ---> ", cur_node->va);
+				pr_debug(" un-named [%lx] size=%lx ---> ",
+					 cur_node->va, cur_node->size);
 		}
 	}
 	spin_unlock_irqrestore(&tlv_msg.spinlock, flags);
@@ -1001,7 +1041,10 @@ int minidump_remove_segments(const uint64_t virt_addr)
 			/* If entry with a matching va is found, invalidate
 			 * this entry by setting va to 0
 			 */
-			cur_node->va = INVALID;
+			WRITE_ONCE(cur_node->size, INVALID);
+			/* Pairs with smp_rmb() in mini_dump_read() */
+			smp_wmb();
+			WRITE_ONCE(cur_node->va, INVALID);
 			/* Invalidate TLV entry in the crashdump buffer by setting type
 			 * ( value pointed to by cur_node->tlv_offset ) to
 			 * QCA_WDT_LOG_DUMP_TYPE_EMPTY
@@ -1149,9 +1192,9 @@ int minidump_traverse_metadata_list(const char *name, const unsigned long
 		* an entry in the Metadata file if applicable.
 		*/
 		*tlv_offset = cur_node->tlv_offset;
-		cur_node->va = virt_addr;
+		WRITE_ONCE(cur_node->va, virt_addr);
 		cur_node->pa = phy_addr;
-		cur_node->size = size;
+		WRITE_ONCE(cur_node->size, size);
 		cur_node->type = type;
 		cur_node->crashtype = crashtype;
 		minidump.hdr.num_seg++;
@@ -2236,9 +2279,11 @@ static int wlan_modinfo_panic_handler(struct notifier_block *this,
 		cur_node = list_entry(pos, struct minidump_metadata_list, list);
 		if (cur_node->va != 0) {
 			if (cur_node->name != NULL)
-				pr_debug(" %s [%lx] ---> ", cur_node->name, cur_node->va);
+				pr_debug(" %s [%lx] size=%lx ---> ", cur_node->name,
+					 cur_node->va, cur_node->size);
 			else
-				pr_debug(" un-named [%lx] ---> ", cur_node->va);
+				pr_debug(" un-named [%lx] size=%lx ---> ",
+					 cur_node->va, cur_node->size);
 		}
 	}
 	pr_debug("\n Minidump: # nodes in the Metadata list = %d", count);

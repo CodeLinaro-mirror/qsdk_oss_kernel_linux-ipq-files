@@ -348,7 +348,7 @@
 			reg = <0 0 0 0 0>;
 			memory-region = <&qcn9625_pcie3_cma>, <&mlo_global_cma>;
 			memory-region-names = "host-ddr-mem", "mlo-global-mem";
-			qcom,board_id = <0x5008>;
+			qcom,board_id = <0x6008>;
 
 			ports {
 				#address-cells = <1>;
