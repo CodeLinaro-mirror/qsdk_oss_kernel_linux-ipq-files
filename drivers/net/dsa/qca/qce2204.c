@@ -127,7 +127,7 @@ int qce2204_mdio_read(struct mii_bus *bus, int addr, u32 reg, u32 *val)
 
 	ret = __mdiobus_write(bus, addr, reg_high & 0x1f, reg_mid);
 	if (ret)
-		return ret;
+		goto unlock;
 
 	usleep_range(100, 200);
 	ret = __mdiobus_read(bus, addr, reg_low);
@@ -138,6 +138,7 @@ int qce2204_mdio_read(struct mii_bus *bus, int addr, u32 reg, u32 *val)
 			*val = data | ret << 16;
 	}
 
+unlock:
 	mutex_unlock(&bus->mdio_lock);
 
 	return ret < 0 ? ret : 0;
@@ -154,13 +155,14 @@ int qce2204_mdio_write(struct mii_bus *bus, int addr, u32 reg, u32 val)
 
 	ret = __mdiobus_write(bus, addr, reg_high & 0x1f, reg_mid);
 	if (ret)
-		return ret;
+		goto unlock;
 
 	usleep_range(100, 200);
 	ret = __mdiobus_write(bus, addr, reg_low, lower_16_bits(val));
 	if (!ret)
 		ret = __mdiobus_write(bus, addr, (reg_low | BIT(2)), upper_16_bits(val));
 
+unlock:
 	mutex_unlock(&bus->mdio_lock);
 
 	return ret;
