@@ -22,6 +22,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= ipq5210-db-hm01.1.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq5210-db-hm01-c1.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq5210-db-hm02.1.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq5210-db-hm02-c1.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= ipq5210-db-hm02-c2.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq5424-rdp464.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq5424-rdp464-c2.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq5424-rdp464-c3.dtb
