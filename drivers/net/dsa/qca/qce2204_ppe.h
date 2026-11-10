@@ -112,6 +112,12 @@ enum qce2204_ppe_dest_info_type {
 	QCE2204_PPE_DEST_INFO_PORT_BMP = 3,
 };
 
+/* VLAN XLT rule frame format match bits, for svid_fmt/cvid_fmt */
+#define QCE2204_PPE_VLAN_FMT_UNTAGGED		BIT(0)
+#define QCE2204_PPE_VLAN_FMT_PRIO_TAGGED	BIT(1)
+#define QCE2204_PPE_VLAN_FMT_TAGGED		BIT(2)
+#define QCE2204_PPE_VLAN_FMT_ANY		GENMASK(2, 0)
+
 /**
  * struct qce2204_ppe_bm_port_config - PPE BM port configuration
  * @is_cpu: Whether this configuration applies to the CPU port

@@ -48,6 +48,11 @@
 /* VLAN translation index allocation */
 #define QCE2204_VLAN_XLT_BASE_USER_PORT		0
 #define QCE2204_VLAN_XLT_BASE_CPU_PORT		16
+#define QCE2204_VLAN_XLT_USER_RX_ENTRIES	2	/* Tagged and untagged RX rules */
+/* Keep user RX entries (and counter IDs == index) below CPU port entries */
+static_assert(QCE2204_VLAN_XLT_BASE_USER_PORT +
+	      QCE2204_VLAN_XLT_USER_RX_ENTRIES * (QCE2204_NUM_PORTS - 1) <=
+	      QCE2204_VLAN_XLT_BASE_CPU_PORT);
 
 /* Maximum frame size from device tree */
 #define QCE2204_MAX_FRAME_SIZE				9728

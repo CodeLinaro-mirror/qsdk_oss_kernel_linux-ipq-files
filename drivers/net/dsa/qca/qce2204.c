@@ -62,7 +62,8 @@ int qce2204_port_alloc_ppe_resources(struct qce2204_priv *priv, int port)
 	}
 
 	/* Allocate user port RX VLAN translation index */
-	res->in_vlan_xlt_idx = QCE2204_VLAN_XLT_BASE_USER_PORT + ((port - 1) * 2);
+	res->in_vlan_xlt_idx = QCE2204_VLAN_XLT_BASE_USER_PORT +
+			       (port - 1) * QCE2204_VLAN_XLT_USER_RX_ENTRIES;
 
 	/* Allocate CPU port TX VLAN translation index for this user port */
 	res->cpu_in_vlan_xlt_idx = QCE2204_VLAN_XLT_BASE_CPU_PORT + (port - 1);
