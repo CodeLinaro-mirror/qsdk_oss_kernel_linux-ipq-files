@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+/*
+ * IPQ5210 DB HM02-C2 board device tree source
+ *
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ */
+
+#include "ipq5210-db-hm02-c1.dts"
+
+
+/ {
+	model = "Qualcomm Technologies, Inc. IPQ5210 DB HM02-C2";
+	compatible = "qcom,ipq5210-db-hm02-c2", "qcom,ipq5210";
+};
