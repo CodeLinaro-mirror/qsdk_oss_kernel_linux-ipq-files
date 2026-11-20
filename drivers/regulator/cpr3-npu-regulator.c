@@ -694,5 +694,5 @@ static void cpr3_regulator_exit(void)
 module_exit(cpr3_regulator_exit);
 
 MODULE_DESCRIPTION("QCOM CPR3 NPU regulator driver");
-MODULE_LICENSE("Dual BSD/GPLv2");
+MODULE_LICENSE("Dual BSD/GPL");
 MODULE_ALIAS("platform:npu-ipq807x");

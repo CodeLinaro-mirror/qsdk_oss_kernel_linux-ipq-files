@@ -2694,4 +2694,4 @@ static void __exit gcc_ipq5210_exit(void)
 module_exit(gcc_ipq5210_exit);
 
 MODULE_DESCRIPTION("Qualcomm Technologies, Inc. GCC IPQ5210 Driver");
-MODULE_LICENSE("GPLv2");
+MODULE_LICENSE("GPL v2");

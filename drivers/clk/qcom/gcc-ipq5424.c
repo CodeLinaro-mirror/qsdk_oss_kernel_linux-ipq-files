@@ -3613,4 +3613,4 @@ static void __exit gcc_ipq5424_exit(void)
 module_exit(gcc_ipq5424_exit);
 
 MODULE_DESCRIPTION("Qualcomm Technologies, Inc. GCC IPQ5424 Driver");
-MODULE_LICENSE("GPLv2");
+MODULE_LICENSE("GPL v2");
