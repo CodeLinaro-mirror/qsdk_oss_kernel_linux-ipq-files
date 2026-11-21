@@ -2381,6 +2381,8 @@ static ssize_t arb_version_update_store(struct kobject *kobj,
 	return count;
 }
 
+#define TMEL_ECC_PUBKEY_X_SIZE	48
+
 /* ECC Public Key - write src_l1_key_id, read returns key */
 static ssize_t ecc_public_key_store(struct kobject *kobj,
 				    struct kobj_attribute *attr,
@@ -2389,8 +2391,9 @@ static ssize_t ecc_public_key_store(struct kobject *kobj,
 	struct tmelcom_qmi_client *client = kobj_to_client(kobj);
 	u32 src_l1_key_id;
 	u8 public_key[QMI_TME_QBEC_PUBLIC_KEY_SIZE_V01];
+	char key_buf[(TMEL_ECC_PUBKEY_X_SIZE * 2) + 1] = {0};
 	u32 public_key_len;
-	int ret;
+	int ret, index;
 
 	if (!client)
 		return -ENODEV;
@@ -2411,11 +2414,18 @@ static ssize_t ecc_public_key_store(struct kobject *kobj,
 	if (ret)
 		return ret;
 
-	/* Print public key in hex format - single line */
 	if (public_key_len > 0) {
-		pr_info("ECC public key (len=%u):\n", public_key_len);
-		print_hex_dump(KERN_INFO, "", DUMP_PREFIX_NONE, 16, 1,
-			       public_key, public_key_len, false);
+		/*
+		 * As per requirement, print only public_key.x (the first 48
+		 * bytes of the key). public_key.y is intentionally not printed.
+		 */
+		for (index = 0;
+		     index < min_t(u32, public_key_len, TMEL_ECC_PUBKEY_X_SIZE);
+		     index++)
+			scnprintf(key_buf + (index * 2),
+				  sizeof(key_buf) - (index * 2),
+				  "%02X", public_key[index]);
+		pr_info("%s\n", key_buf);
 	} else {
 		pr_info("ECC public key: empty\n");
 	}

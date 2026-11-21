@@ -22,7 +22,8 @@
 #define QTI_CLASS_KEY_ID			0x8
 #define OEM_PRODUCT_SEED_KEY_ID			0xC
 #define TMEL_ECDH_IP_KEY_MAX_SIZE		0x60
-#define TMEL_ECC_MAX_KEY_LEN			((TMEL_ECDH_IP_KEY_MAX_SIZE * 2) + 1)
+#define TMEL_ECC_PUBKEY_X_SIZE			48
+#define TMEL_ECC_MAX_KEY_LEN			((TMEL_ECC_PUBKEY_X_SIZE * 2) + 1)
 
 static int log_level[MAX_ARG_SIZE] = {-1};
 static int argc = 0;
@@ -92,7 +93,11 @@ static ssize_t get_ecc_public_key_store(struct device *dev,
 	if (ret)
 		goto out;
 
-	for (index = 0; index < len; index++) {
+	/*
+	 * As per requirement, print only public_key.x (the first 48 bytes of
+	 * the key). public_key.y is intentionally not printed.
+	 */
+	for (index = 0; index < min_t(u32, len, TMEL_ECC_PUBKEY_X_SIZE); index++) {
 		snprintf(key_buf + strlen(key_buf),
 			 (TMEL_ECC_MAX_KEY_LEN - strlen(key_buf)),
 			 "%02X", *(u8 *)(resp_buf + index));
