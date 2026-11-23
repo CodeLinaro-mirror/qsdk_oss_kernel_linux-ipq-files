@@ -570,7 +570,7 @@
 		};
 
 		eud {
-			compatible = "qcom,sc7280-eud","qcom,eud";
+			compatible = "qcom,ipq9574-eud","qcom,eud";
 			reg = <0x78000 0x2000>,
 			      <0x7A000 0x1000>;
 			interrupts = <GIC_SPI 54 IRQ_TYPE_LEVEL_HIGH>;
