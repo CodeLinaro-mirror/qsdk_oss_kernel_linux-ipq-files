@@ -955,6 +955,12 @@ static int qce2204_mdio_probe(struct mdio_device *mdiodev)
 	struct dsa_switch *ds;
 	int ret;
 
+	/* Upper bound is already enforced by the MDIO core */
+	if (mdiodev->addr < QCE2204_MDIO_SWITCH_ADDR_OFFSET) {
+		dev_err(dev, "Invalid switch MDIO address %d\n", mdiodev->addr);
+		return -EINVAL;
+	}
+
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
 	if (!priv)
 		return -ENOMEM;

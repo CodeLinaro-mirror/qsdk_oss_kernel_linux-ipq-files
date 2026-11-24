@@ -28,6 +28,18 @@
 #define QCE2204_NUM_CPU_PORTS				2
 #define QCE2204_MDIO_PPE_REG_BASE_OFFSET	0x07000000
 
+/* MDIO address offsets from the QCE2204 base address */
+#define QCE2204_MDIO_SOC_ADDR_OFFSET		6
+#define QCE2204_MDIO_SWITCH_ADDR_OFFSET		7
+/* SOC MDIO address of the chip owning the switch at sw_addr */
+#define QCE2204_MDIO_SOC_ADDR(sw_addr) \
+	((sw_addr) - QCE2204_MDIO_SWITCH_ADDR_OFFSET + QCE2204_MDIO_SOC_ADDR_OFFSET)
+
+/* Cross-chip MDIO backpressure GPIO config */
+#define QCE2204_GPIO18_CFG_REG			0x6412000
+#define QCE2204_GPIO19_CFG_REG			0x6413000
+#define QCE2204_GPIO_MDIO_BACKPRESSURE_CFG	0xc4
+
 #define PHY_ID_QCE2204					0x004dd190
 #define QCE2204_CHIP_ID					0x50
 

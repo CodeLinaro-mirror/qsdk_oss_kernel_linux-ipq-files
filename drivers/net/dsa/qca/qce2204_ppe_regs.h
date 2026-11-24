@@ -57,12 +57,6 @@
 #define QCE2204_PPE_CROSSCHIP_BP_CTRL_CROSSCHIP_BP_EN		BIT(0)
 #define QCE2204_PPE_CROSSCHIP_BP_CTRL_CROSSCHIP_BP_MODE	BIT(1)
 
-/* GPIO CFG - Cross-chip backpressure GPIO config register */
-#define QCE2204_MDIO_SOC_PHY_ADDR		0x6
-#define QCE2204_GPIO18_CFG_REG			0x6412000
-#define QCE2204_GPIO19_CFG_REG			0x6413000
-#define QCE2204_GPIO_MDIO_BACKPRESSURE_CFG		0xc4
-
 /* PPE scheduler configurations for buffer manager block */
 #define QCE2204_PPE_BM_SCH_CTRL_ADDR			0x0000B000
 #define QCE2204_PPE_BM_SCH_CTRL_INC			4
