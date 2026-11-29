@@ -487,5 +487,5 @@ static struct platform_driver qcom_sysreg_driver = {
 module_platform_driver(qcom_sysreg_driver);
 
 MODULE_DESCRIPTION("Qualcomm System Register Driver");
-MODULE_LICENSE("GPLv2");
+MODULE_LICENSE("GPL v2");
 
