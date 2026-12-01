@@ -83,5 +83,5 @@ int netstandby_platform_get_and_register_cb(struct netstandby_reg_info *info)
 }
 EXPORT_SYMBOL(netstandby_platform_get_and_register_cb);
 
-MODULE_LICENSE("Dual BSD/GPL v2");
+MODULE_LICENSE("Dual BSD/GPL");
 MODULE_DESCRIPTION("Network Standby Platform API driver");
